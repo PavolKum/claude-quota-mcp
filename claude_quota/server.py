@@ -9,6 +9,7 @@ from typing import Literal
 from mcp.server.fastmcp import FastMCP
 
 from claude_quota.codex import codex_quota_status
+from claude_quota.gemini import gemini_quota_status
 from claude_quota.quota import quota_status
 
 mcp = FastMCP("claude_quota")
@@ -52,6 +53,28 @@ def render_codex_markdown(status):
     if isinstance(age, int):
         lines += ["", f"*Snapshot from Codex's last activity {_fmt_age(age)} ago "
                       f"- refreshes whenever Codex runs.*"]
+    return chr(10).join(lines)
+
+
+def render_gemini_markdown(status):
+    if status is None:
+        return "**Gemini limits: Antigravity CLI (agy) not installed on this machine.**"
+    if status.get("error"):
+        return f"**Gemini limits: unavailable** - {status['error']}"
+    lines = ["**Gemini / Antigravity usage limits (agy /quota, server-issued):**", "",
+             "| Group | Window | Used | Resets in |", "|---|---|---|---|"]
+    for lim in status.get("limits") or []:
+        mins = lim.get("minutes_until_reset")
+        if isinstance(mins, int):
+            resets = (f"{mins // 1440}d {mins % 1440 // 60}h" if mins >= 1440
+                      else f"{mins // 60}h {mins % 60}m")
+        else:
+            resets = "?"
+        window = {"weekly": "Weekly", "5h": "5-hour"}.get(lim.get("kind"), lim.get("kind") or "?")
+        lines.append(f"| {lim.get('group', '?')} | {window} | {lim.get('percent_used', '?')}% | {resets} |")
+    age = status.get("cache_age_seconds")
+    if isinstance(age, int) and age > 0:
+        lines += ["", f"*Cached {age}s ago (TTL 120 s).*"]
     return chr(10).join(lines)
 
 
@@ -122,12 +145,13 @@ def render_markdown(status):
         "opted in via CLAUDE_QUOTA_ALLOW_OAUTH_ENDPOINT=1; transcript-estimate "
         "fallback) and 'codex' "
         "(latest server-issued rate-limit snapshot from local Codex rollout "
-        "logs - exact numbers, freshness = Codex's last activity). Default "
-        "'all' reports both."
+        "logs - exact numbers, freshness = Codex's last activity) and 'gemini' "
+        "(Antigravity CLI's own /quota command: weekly and 5-hour windows per "
+        "model group, no model call, cached 120 s). Default 'all' reports all three."
     ),
 )
 async def quota_status_tool(
-    provider: Literal["claude", "codex", "all"] = "all",
+    provider: Literal["claude", "codex", "gemini", "all"] = "all",
     response_format: Literal["markdown", "json"] = "markdown",
 ) -> str:
     """provider: 'claude' (statusline snapshot, or the opt-in OAuth endpoint,
@@ -141,18 +165,23 @@ async def quota_status_tool(
     # Annotated/Field form (caught by test_server_smoke.py).
     claude = quota_status() if provider in ("claude", "all") else None
     codex = codex_quota_status() if provider in ("codex", "all") else None
+    gemini = gemini_quota_status() if provider in ("gemini", "all") else None
     if response_format == "json":
         import json
         if provider == "claude":
             return json.dumps(claude, indent=2)
         if provider == "codex":
             return json.dumps(codex, indent=2)
-        return json.dumps({"claude": claude, "codex": codex}, indent=2)
+        if provider == "gemini":
+            return json.dumps(gemini, indent=2)
+        return json.dumps({"claude": claude, "codex": codex, "gemini": gemini}, indent=2)
     parts = []
     if claude is not None:
         parts.append(render_markdown(claude))
     if provider in ("codex", "all"):
         parts.append(render_codex_markdown(codex))
+    if provider in ("gemini", "all"):
+        parts.append(render_gemini_markdown(gemini))
     return (chr(10) + chr(10)).join(parts)
 
 
