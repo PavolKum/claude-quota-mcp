@@ -93,7 +93,10 @@ def gemini_quota_status():
         done = subprocess.run(
             [exe, "-p", "/quota", "--output-format", "json", "--print-timeout", "30s"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
+            timeout=TIMEOUT_SECONDS, stdin=subprocess.DEVNULL,
+            # No console window: a windowless parent (the quota hook's detached refresh, an MCP server under a
+            # desktop app) would otherwise make Windows open a visible one for agy, flashing over the screen.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"source": "agy-quota-command", "provider": "gemini", "error": f"agy failed: {exc}"}
     try:
