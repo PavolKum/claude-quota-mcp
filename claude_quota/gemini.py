@@ -96,7 +96,12 @@ def gemini_quota_status():
             timeout=TIMEOUT_SECONDS, stdin=subprocess.DEVNULL,
             # No console window: a windowless parent (the quota hook's detached refresh, an MCP server under a
             # desktop app) would otherwise make Windows open a visible one for agy, flashing over the screen.
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            # And no update check from this call. Any agy call starts agy's background updater once 15 minutes
+            # have passed since the last check; it runs detached and its child opens a visible console. A quota
+            # refresh is the most frequent agy call, so it was the one triggering that window. The value must be
+            # the word "true" ("1" is ignored; both tested 2026-11-22). agy still updates when the user starts it.
+            env=dict(os.environ, AGY_CLI_DISABLE_AUTO_UPDATE="true"))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"source": "agy-quota-command", "provider": "gemini", "error": f"agy failed: {exc}"}
     try:
